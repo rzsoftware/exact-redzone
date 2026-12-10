@@ -4909,6 +4909,14 @@ For authentication, use the runnable [single-use ticket recipe](recipes/socket-t
 an authorized HTTPS request obtains a ticket, and a second source opens its WSS
 stream. Each reconnect obtains another ticket.
 
+On native hosts a socket's `headers` go on its opening handshake, for a server
+that authenticates the upgrade itself:
+``fetch(url, { headers: { Authorization: `Bearer ${token}` }, exactStream })``.
+A name the handshake sets itself (`Host`, `Connection`, `Upgrade`, `User-Agent`,
+`Content-Length`, `Transfer-Encoding`, any `Sec-WebSocket-*`) or a value with a
+control character fails the stream with `Refused` before it connects. A browser
+cannot set a WebSocket's headers, so the web hosts do not send them.
+
 A socket can offer protocol names in preference order with
 `exactProtocols: ["events.v2", "events.v1"]` beside `exactStream` (LLP 1016.000).
 Rust calls `Request::get(url).protocols(["events.v2", "events.v1"])`, handles

@@ -2344,3 +2344,77 @@ fn network_change_closes_live_websocket_with_abnormal_code_1006() {
     let _ = hold_tx.send(());
     peer.join().unwrap();
 }
+
+/// Accept one plain upgrade, answer it, and return its head, lowercased.
+pub(crate) fn upgrade_head_peer() -> (u16, std::thread::JoinHandle<String>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let peer = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        let mut raw = Vec::new();
+        let mut buf = [0u8; 1024];
+        while !raw.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = socket.read(&mut buf).unwrap();
+            assert!(n > 0);
+            raw.extend_from_slice(&buf[..n]);
+        }
+        let head = String::from_utf8_lossy(&raw).into_owned();
+        let key = head
+            .split("\r\n")
+            .find_map(|line| {
+                let (k, v) = line.split_once(':')?;
+                k.trim()
+                    .eq_ignore_ascii_case("sec-websocket-key")
+                    .then(|| v.trim().to_string())
+            })
+            .expect("Sec-WebSocket-Key");
+        let accept = crate::stdlib::websocket::accept_key(&key);
+        let reply = format!(
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+             Sec-WebSocket-Accept: {accept}\r\n\r\n"
+        );
+        socket.write_all(reply.as_bytes()).unwrap();
+        head.to_ascii_lowercase()
+    });
+    (port, peer)
+}
+
+/// A server that authenticates the upgrade itself sees the request's headers.
+pub(crate) fn request_headers_reach_the_upgrade(transport: &dyn SocketTransport) {
+    let (port, peer) = upgrade_head_peer();
+    let url = url::Url::parse(&format!("ws://127.0.0.1:{port}/watch")).unwrap();
+    let headers = [
+        ("authorization".to_string(), "Bearer t0ken".to_string()),
+        ("x-username".to_string(), "someone@example.com".to_string()),
+    ];
+    let socket = transport
+        .connect_with_headers(&url, 1024, &AbortSignal::default(), &[], &headers)
+        .unwrap();
+    let head = peer.join().unwrap();
+    drop(socket);
+    for line in [
+        "authorization: bearer t0ken\r\n",
+        "x-username: someone@example.com\r\n",
+    ] {
+        assert!(head.contains(line), "the upgrade lacks {line:?}:\n{head}");
+    }
+}
+
+#[test]
+fn request_headers_reach_the_rust_transports_upgrade() {
+    request_headers_reach_the_upgrade(&TcpSocketTransport::new());
+}
+
+#[test]
+fn the_rust_transport_refuses_a_header_that_would_end_the_head() {
+    let url = url::Url::parse("ws://127.0.0.1:9/watch").unwrap();
+    let headers = [("x-a".to_string(), "b\r\nx-injected: c".to_string())];
+    let refused = TcpSocketTransport::new()
+        .connect_with_headers(&url, 1024, &AbortSignal::default(), &[], &headers)
+        .err()
+        .expect("refused");
+    assert!(
+        refused.to_string().contains("control character"),
+        "{refused}"
+    );
+}
