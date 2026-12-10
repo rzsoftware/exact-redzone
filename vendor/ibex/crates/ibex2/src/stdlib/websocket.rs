@@ -177,6 +177,25 @@ pub trait SocketTransport: Send + Sync {
         }
         self.connect(url, max_message, signal)
     }
+
+    /// [`Self::connect_with_protocols`], with request headers for the opening
+    /// handshake, already checked by [`validate_headers`]. A transport that
+    /// cannot send them refuses a nonempty list rather than dropping it.
+    fn connect_with_headers(
+        &self,
+        url: &url::Url,
+        max_message: usize,
+        signal: &AbortSignal,
+        protocols: &[String],
+        headers: &[(String, String)],
+    ) -> Result<Box<dyn MessageSource>, HostError> {
+        if !headers.is_empty() {
+            return Err(HostError::Unavailable {
+                feature: "WebSocket request headers on this transport",
+            });
+        }
+        self.connect_with_protocols(url, max_message, signal, protocols)
+    }
 }
 
 fn parse_and_admit(grants: &GrantSet, value: &str) -> Result<url::Url, HostError> {
@@ -241,6 +260,43 @@ pub fn validate_protocols(protocols: &[String]) -> Result<(), HostError> {
     Ok(())
 }
 
+/// Check headers for a socket's opening handshake: each name an HTTP token
+/// (RFC 9110 §5.1) that the handshake does not set itself, each value free of
+/// control characters (RFC 9110 §5.5), so none can end the head early.
+pub fn validate_headers(headers: &[(String, String)]) -> Result<(), HostError> {
+    const OWNED: [&str; 6] = [
+        "host",
+        "connection",
+        "upgrade",
+        "content-length",
+        "transfer-encoding",
+        "user-agent",
+    ];
+    for (name, value) in headers {
+        let token = !name.is_empty()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b));
+        if !token {
+            return Err(HostError::InvalidArgument(
+                "a WebSocket request header's name must be an HTTP token".into(),
+            ));
+        }
+        let lower = name.to_ascii_lowercase();
+        if OWNED.contains(&lower.as_str()) || lower.starts_with("sec-websocket-") {
+            return Err(HostError::InvalidArgument(format!(
+                "the WebSocket handshake sets {name} itself"
+            )));
+        }
+        if value.bytes().any(|b| (b < 0x20 && b != b'\t') || b == 0x7f) {
+            return Err(HostError::InvalidArgument(format!(
+                "the WebSocket request header {name} has a control character"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Admit and open a socket to `url`, preserving the receive-only Rust API.
 pub fn open(
     transport: &dyn SocketTransport,
@@ -264,13 +320,43 @@ pub fn open_gated(
     signal: &AbortSignal,
     protocols: &[String],
 ) -> Result<Box<dyn MessageSource>, HostError> {
+    open_gated_with_headers(
+        transport,
+        grants,
+        gate,
+        url,
+        max_message,
+        signal,
+        protocols,
+        &[],
+    )
+}
+
+/// [`open_gated`], sending `headers` on the opening handshake. Browsers cannot
+/// set a WebSocket's request headers, so only native hosts offer this.
+#[allow(clippy::too_many_arguments)]
+pub fn open_gated_with_headers(
+    transport: &dyn SocketTransport,
+    grants: &GrantSet,
+    gate: Option<&dyn crate::boundary::HopGate>,
+    url: &str,
+    max_message: usize,
+    signal: &AbortSignal,
+    protocols: &[String],
+    headers: &[(String, String)],
+) -> Result<Box<dyn MessageSource>, HostError> {
     signal.check()?;
     validate_protocols(protocols)?;
+    validate_headers(headers)?;
     let parsed = parse_and_admit(grants, url)?;
     if let Some(gate) = gate {
         gate.admit(&parsed)?;
     }
-    let socket = transport.connect_with_protocols(&parsed, max_message, signal, protocols)?;
+    let socket = if headers.is_empty() {
+        transport.connect_with_protocols(&parsed, max_message, signal, protocols)?
+    } else {
+        transport.connect_with_headers(&parsed, max_message, signal, protocols, headers)?
+    };
     check_selection(socket.protocol(), protocols)?;
     Ok(socket)
 }
@@ -800,6 +886,50 @@ mod tests {
             Ok(_) => unreachable!(),
             Err(error) => error.to_string(),
         }
+    }
+
+    fn opened_with(headers: &[(&str, &str)]) -> String {
+        let grants = GrantSet::parse("net.websocket wss://api.example.com").unwrap();
+        let headers: Vec<_> = headers
+            .iter()
+            .map(|(n, v)| (n.to_string(), v.to_string()))
+            .collect();
+        let url = "wss://api.example.com/watch";
+        let signal = AbortSignal::default();
+        match open_gated_with_headers(&Never, &grants, None, url, 1024, &signal, &[], &headers) {
+            Ok(_) => unreachable!(),
+            Err(error) => error.to_string(),
+        }
+    }
+
+    #[test]
+    fn request_headers_reach_a_transport_only_when_it_sends_them() {
+        assert!(opened_with(&[]).contains("reached the transport"));
+        let refused = opened_with(&[("authorization", "Bearer t")]);
+        assert!(refused.contains("WebSocket request headers"), "{refused}");
+    }
+
+    #[test]
+    fn request_headers_that_would_break_the_handshake_are_refused_before_it() {
+        for (name, value, why) in [
+            ("host", "elsewhere.example.com", "sets host itself"),
+            ("Upgrade", "h2c", "sets Upgrade itself"),
+            ("sec-websocket-key", "x", "sets sec-websocket-key itself"),
+            (
+                "Sec-WebSocket-Protocol",
+                "x",
+                "sets Sec-WebSocket-Protocol itself",
+            ),
+            ("user-agent", "x", "sets user-agent itself"),
+            ("x-a", "b\r\nx-injected: c", "control character"),
+            ("x-a", "b\nc", "control character"),
+            ("x a", "b", "HTTP token"),
+            ("", "b", "HTTP token"),
+        ] {
+            let refused = opened_with(&[(name, value)]);
+            assert!(refused.contains(why), "{name}: {refused}");
+        }
+        assert!(validate_headers(&[("x-username".into(), "a\tb é".into())]).is_ok());
     }
 
     #[test]

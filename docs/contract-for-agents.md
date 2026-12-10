@@ -2209,6 +2209,10 @@ With a token in hand, the caller owns where and how it is sent:
   authentication failure and reconnect protocol. `provider.fetch` still refuses
   `ws:` and `wss:`.
 
+If the API takes its token in the upgrade's `Authorization` header, pass
+`headers` to the socket's `fetch` with `provider.accessToken(store)`: native
+hosts send them on the handshake; the web hosts cannot.
+
 If the API requires a credential on the handshake URL, it refuses an
 unauthenticated upgrade before `open`; a first message cannot authenticate it.
 Use the ticket exchange:
