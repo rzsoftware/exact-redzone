@@ -107,7 +107,9 @@ internal class Requests(private val activity: ExactActivity) {
                         val (url, next) = string(words, body)
                         val (callback, after) = string(words, next)
                         val (state, end) = string(words, after)
-                        Auth.open(activity, id, url, callback, state, end < i && words[end] != 0)
+                        // Then whether it is a logout, then whether it asks for a private (ephemeral) session.
+                        Auth.open(activity, id, url, callback, state, end < i && words[end] != 0,
+                            end + 1 < i && words[end + 1] != 0)
                     }
                     AUTH_END -> Auth.end(words[body])
                     HAPTIC -> haptic(words[body])

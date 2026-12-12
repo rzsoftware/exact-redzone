@@ -5297,8 +5297,11 @@ or supersedes its request. Offer Cancel while pending: in Contract, assign
 allow an immediate retry. Returning focus to the app does not end the wait.
 
 `openAuthSession` answers 501 on the headless Linux host and Windows, and on Android
-when no system browser resolves or `ephemeral: true` is requested (this build has no
-ephemeral session support). Android supports custom-scheme and claimed HTTPS callbacks
+when no system browser resolves. On Android, `ephemeral: true` opens only in a browser that
+keeps the session private: the browser a launch opens first (the default, or the sole one)
+must declare ephemeral browsing (Chrome 136 and later), and an HTTPS callback also needs its
+Auth Tab, since that callback's fallback is a plain browser. Without one it answers 501 and
+opens nothing: a private session never falls back to a shared browser or a chooser. Android supports custom-scheme and claimed HTTPS callbacks
 from `auth.callback` grants. Both use Auth Tab when Exact can target a supporting
 browser before launch (the default or sole available browser, Chrome 137 and later).
 Otherwise, a custom-scheme callback opens a Custom Tab, plain browser or browser

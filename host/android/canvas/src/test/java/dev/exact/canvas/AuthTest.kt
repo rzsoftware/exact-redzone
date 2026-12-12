@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
 import androidx.browser.auth.AuthTabIntent
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.browser.customtabs.CustomTabsService
 import org.junit.After
 import org.junit.Assert.*
@@ -163,6 +164,67 @@ class AuthTest {
             filter = IntentFilter(SystemBrowser.SERVICE).apply { addCategory(CustomTabsService.CATEGORY_AUTH_TAB) }
         }
         shadowOf(activity.packageManager).addResolveInfoForIntent(Intent(SystemBrowser.SERVICE), service)
+    }
+
+    /** A browser whose Custom Tabs service declares [categories]: Auth Tab, ephemeral browsing, or both. */
+    private fun tabsBrowser(vararg categories: String, pkg: String = "test.browser") {
+        browser(true, pkg)
+        val service = ResolveInfo().apply {
+            serviceInfo = ServiceInfo().apply { packageName = pkg; name = "Tabs" }
+            filter = IntentFilter(SystemBrowser.SERVICE).apply { categories.forEach(::addCategory) }
+        }
+        shadowOf(activity.packageManager).addResolveInfoForIntent(Intent(SystemBrowser.SERVICE), service)
+    }
+
+    @Test fun aPrivateSessionOpensAnEphemeralCustomTab() {
+        tabsBrowser(CustomTabsService.CATEGORY_EPHEMERAL_BROWSING)
+        Auth.open(activity, 1, "https://login.test/authorize", "app.test:/cb", "s1", ephemeral = true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(Host.answers.isEmpty())
+        val opened = shadowOf(activity).nextStartedActivity
+        assertEquals("test.browser", opened.`package`)
+        assertTrue(opened.hasExtra(SystemBrowser.SESSION))
+        assertTrue(opened.getBooleanExtra(CustomTabsIntent.EXTRA_ENABLE_EPHEMERAL_BROWSING, false))
+    }
+
+    @Test fun aSharedSessionAsksForNoEphemeralTab() {
+        tabsBrowser(CustomTabsService.CATEGORY_EPHEMERAL_BROWSING)
+        Auth.open(activity, 1, "https://login.test/authorize", "app.test:/cb", "s1")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(shadowOf(activity).nextStartedActivity.hasExtra(CustomTabsIntent.EXTRA_ENABLE_EPHEMERAL_BROWSING))
+    }
+
+    @Test fun aPrivateSessionOpensAnEphemeralAuthTab() {
+        tabsBrowser(CustomTabsService.CATEGORY_AUTH_TAB, CustomTabsService.CATEGORY_EPHEMERAL_BROWSING)
+        callbacks("[\"https://app.test/cb\"]")
+        Auth.open(activity, 1, "https://login.test/authorize", "https://app.test/cb", "s1", ephemeral = true)
+        val opened = shadowOf(activity).nextStartedActivityForResult
+        assertTrue(opened.intent.getBooleanExtra(AuthTabIntent.EXTRA_LAUNCH_AUTH_TAB, false))
+        assertTrue(opened.intent.getBooleanExtra(CustomTabsIntent.EXTRA_ENABLE_EPHEMERAL_BROWSING, false))
+    }
+
+    private fun refusedPrivately(callback: String) {
+        callbacks("[\"$callback\"]")
+        Auth.open(activity, 1, "https://login.test/authorize", callback, "s1", ephemeral = true)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf(1 to "no-ephemeral"), Host.answers)
+        assertNull(shadowOf(activity).nextStartedActivity)
+        assertNull(shadowOf(activity).nextStartedActivityForResult)
+    }
+
+    @Test fun aPrivateSessionNeverOpensABrowserWithoutEphemeralBrowsing() {
+        tabsBrowser(CustomTabsService.CATEGORY_AUTH_TAB)
+        refusedPrivately("app.test:/cb")
+    }
+
+    @Test fun aPrivateHttpsSessionNeverFallsBackToAPlainBrowser() {
+        tabsBrowser(CustomTabsService.CATEGORY_EPHEMERAL_BROWSING)
+        refusedPrivately("https://app.test/cb")
+    }
+
+    @Test fun aPrivateSessionNeverOpensABrowserWithoutCustomTabs() {
+        browser(false)
+        refusedPrivately("app.test:/cb")
     }
 
     @Test fun httpsUsesAuthTabAndDeliversTheConvexCallbackFromItsResult() {
