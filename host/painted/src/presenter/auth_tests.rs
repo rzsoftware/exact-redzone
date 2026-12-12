@@ -179,7 +179,7 @@ fn auth_browser_launch_failure_is_answered_through_the_reader() {
 }
 
 #[test]
-fn auth_ephemeral_refuses_without_queuing_a_browser_launch() {
+fn auth_ephemeral_asks_the_reader_for_a_private_session() {
     for ephemeral in [true, false] {
         let (mut p, _) = auth_presenter();
         let runner = p.host.runner_mut();
@@ -202,12 +202,17 @@ fn auth_ephemeral_refuses_without_queuing_a_browser_launch() {
         };
         p.open_auth(out.ticket, session);
         let requests = decode(p.take_requests());
+        let launches: Vec<_> = requests.iter().filter(|r| r.0 == 17).collect();
+        assert_eq!(launches.len(), 1);
+        // The body ends with the logout word, then the ephemeral word.
+        let body = &launches[0].2;
+        assert_eq!(body[body.len() - 2..], [0, i32::from(ephemeral)]);
+        assert!(p.host.runner_mut().take_request_refusal(true).is_none());
         if ephemeral {
-            assert!(
-                !requests.iter().any(|r| r.0 == 17),
-                "ephemeral must never launch a shared browser"
-            );
-            assert!(p.requests.waiting.is_empty());
+            // No browser keeps the session private: the reader refuses it, and
+            // the app hears 501 naming why.
+            let id = launches[0].1;
+            assert!(p.answer_request(id, Some("no-ephemeral")));
             let (ticket, exact_runner::Outcome::Response(response)) =
                 p.host.runner_mut().take_request_refusal(true).unwrap()
             else {
@@ -215,9 +220,6 @@ fn auth_ephemeral_refuses_without_queuing_a_browser_launch() {
             };
             assert_eq!((ticket, response.status), (out.ticket, 501));
             assert!(String::from_utf8_lossy(&response.body).contains("ephemeral"));
-        } else {
-            assert_eq!(requests.iter().filter(|r| r.0 == 17).count(), 1);
-            assert!(p.host.runner_mut().take_request_refusal(true).is_none());
         }
     }
 }
