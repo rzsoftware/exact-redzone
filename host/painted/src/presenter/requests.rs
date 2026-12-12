@@ -50,9 +50,11 @@ pub enum Request {
     /// Leave the app for this absolute `http`, `https`, `mailto` or `tel`
     /// URL: the browser, the mail app, the dialer.
     Open(String),
-    /// Open an authorization URL with its callback endpoint and state. The reader acknowledges
-    /// its wait, then answers on callback (`callback:<url>`), failure or cancellation.
-    Auth(String, String, String, bool),
+    /// Open an authorization URL with its callback endpoint, state, whether it is a logout, and
+    /// whether it asks for a private (ephemeral) browser session. The reader acknowledges its wait,
+    /// then answers on callback (`callback:<url>`), failure or cancellation; `no-ephemeral` when no
+    /// browser it may open keeps a session private.
+    Auth(String, String, String, bool, bool),
     /// Forget the reader's auth wait, by its request id. The browser owns its tab.
     AuthEnd(u32),
     /// Cancel a retired package picture request, by its request id (LLP 1145 D5).
@@ -390,11 +392,12 @@ fn encode(id: u32, request: &Request, out: &mut Vec<i32>) {
             string(out, text);
             out.extend([*order as i32, (*order >> 32) as i32]);
         }
-        Request::Auth(url, callback, state, logout) => {
+        Request::Auth(url, callback, state, logout, ephemeral) => {
             string(out, url);
             string(out, callback);
             string(out, state);
             out.push(i32::from(*logout));
+            out.push(i32::from(*ephemeral));
         }
         Request::VideoPictureInPicture(target) => {
             if let Some((id, key, session)) = target {
@@ -798,21 +801,16 @@ impl<D: DataSource> Presenter<D> {
         id
     }
 
+    /// A private (ephemeral) session opens only in a browser that keeps it
+    /// private: the reader answers `no-ephemeral` (501) rather than open a
+    /// shared one.
     pub(super) fn open_auth(&mut self, ticket: u64, session: exact_runner::auth::Session) {
-        if session.ephemeral {
-            exact_runner::auth::settle(
-                self.host.runner_mut(),
-                ticket,
-                501,
-                "ephemeral auth sessions are not supported by this Android build",
-            );
-            return;
-        }
         let id = self.request(Request::Auth(
             session.url,
             session.callback,
             session.state,
             session.logout,
+            session.ephemeral,
         ));
         self.requests.waiting.insert(
             id,
@@ -1172,6 +1170,10 @@ impl<D: DataSource> Presenter<D> {
                     Some(url) => Ok(url),
                     None => Err(match answer {
                         Some("unavailable") => (501, "no system browser on this host"),
+                        Some("no-ephemeral") => (
+                            501,
+                            "no browser on this device supports an ephemeral auth session",
+                        ),
                         Some("failed") => (502, "the browser could not open"),
                         _ => (499, "cancelled"),
                     }),

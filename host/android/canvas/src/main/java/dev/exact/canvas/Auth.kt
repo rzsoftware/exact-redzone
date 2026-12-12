@@ -46,6 +46,9 @@ internal object Auth {
         val callback: Uri,
         val state: String,
         val logout: Boolean,
+        /** Open only in a browser that keeps the session private: its own cookies, none shared (Chrome's Ephemeral
+         * Custom Tabs and Auth Tab, Chrome 136 and later). */
+        val ephemeral: Boolean,
         val timeout: Runnable,
         val expires: Long,
         var stopped: Boolean = false,
@@ -111,12 +114,18 @@ internal object Auth {
         override fun parseResult(resultCode: Int, intent: Intent?) = intent?.data
     }
 
-    fun open(activity: ExactActivity, id: Int, url: String, callback: String, state: String, logout: Boolean = false) {
+    fun open(activity: ExactActivity, id: Int, url: String, callback: String, state: String, logout: Boolean = false,
+             ephemeral: Boolean = false) {
         end(id)
         val timeout = Runnable { end(id); Exact.answerQueued(id, "cancelled") }
-        val wait = Wait(Uri.parse(callback), state, logout, timeout, SystemClock.elapsedRealtime() + BOUND_MS)
+        val wait = Wait(Uri.parse(callback), state, logout, ephemeral, timeout, SystemClock.elapsedRealtime() + BOUND_MS)
         waits[id] = wait
         val browser = try {
+            if (ephemeral && privateBrowser(activity, wait.scheme) == null) {
+                end(id)
+                Exact.answer(id, "no-ephemeral")
+                return
+            }
             tabsBrowser(activity, wait.scheme)
         } catch (_: RuntimeException) {
             // A package query the system refused (SecurityException) fails the launch it was for.
@@ -146,6 +155,21 @@ internal object Auth {
         if (!binding) lost(tabs)
     }
 
+    /** The browser a private session opens in: the one a `browserOnly` launch opens first, when it keeps a tab
+     * private. An HTTPS callback needs its Auth Tab, since its fallback is a plain browser, which shares cookies.
+     * Null when none qualifies: a private session never falls back to a shared browser or to a chooser. */
+    private fun privateBrowser(activity: ExactActivity, scheme: String?): String? {
+        if (scheme == null || scheme == "http") return null
+        val browser = SystemBrowser.first(activity) ?: return null
+        if (!CustomTabsClient.isEphemeralBrowsingSupported(activity, browser)) return null
+        if (scheme == "https" && !CustomTabsClient.isAuthTabSupported(activity, browser)) return null
+        if (scheme != "https" && !SystemBrowser.offersTabs(activity.packageManager, browser)) return null
+        return browser
+    }
+
+    /** A browser that keeps the session private would have to open instead of the one launching. */
+    private class NotPrivate : RuntimeException()
+
     /** The browser whose session is bound before its tab opens: the one a custom-scheme callback's launch targets,
      * when that launch opens a Custom Tab rather than an Auth Tab. */
     private fun tabsBrowser(activity: ExactActivity, scheme: String?): String? {
@@ -166,6 +190,9 @@ internal object Auth {
                 val retry = attempted
                 attempted = true
                 val browser = intent.`package`
+                // A private session opens only in the browser checked to keep it private, never in another that a
+                // vanished default leaves, nor in a plain browser without a Custom Tab.
+                if (wait.ephemeral && (retry || browser == null || browser != privateBrowser(activity, scheme))) throw NotPrivate()
                 // On a disappearing-default retry, a custom-scheme wait falls back to a regular Custom Tab or browser.
                 if (browser != null && scheme != null && scheme != "http" && (https || !retry) && CustomTabsClient.isAuthTabSupported(activity, browser)) {
                     // The Activity host adapts its platform result callback to Auth Tab's AndroidX launcher.
@@ -178,21 +205,29 @@ internal object Auth {
                         override fun unregister() {}
                         override val contract: ActivityResultContract<Intent, *> get() = Auth.contract
                     }
-                    val tab = AuthTabIntent.Builder().build()
+                    val tab = AuthTabIntent.Builder().setEphemeralBrowsingEnabled(wait.ephemeral).build()
                     tab.intent.setPackage(browser)
                     if (https) tab.launch(launcher, target, wait.callback.host!!, wait.callback.path!!)
                     else tab.launch(launcher, target, scheme)
                 } else {
                     wait.resultCode = null
+                    if (wait.ephemeral) {
+                        if (!intent.hasExtra(SystemBrowser.SESSION)) throw NotPrivate()
+                        intent.putExtra(CustomTabsIntent.EXTRA_ENABLE_EPHEMERAL_BROWSING, true)
+                    }
                     val tabs = wait.tabs?.takeIf { it.browser == browser && intent.hasExtra(SystemBrowser.SESSION) }
                     if (tabs != null) intent.putExtras(Bundle().apply { putBinder(SystemBrowser.SESSION, checkNotNull(tabs.binder)) })
                     activity.startActivity(intent, options)
                     reporting = tabs != null
                 }
             })
+        } catch (_: NotPrivate) {
+            end(id)
+            Exact.answer(id, "no-ephemeral")
+            return
         } catch (_: android.content.ActivityNotFoundException) {
             end(id)
-            Exact.answer(id, "unavailable")
+            Exact.answer(id, if (wait.ephemeral) "no-ephemeral" else "unavailable")
             return
         } catch (_: RuntimeException) {
             // The exception may carry the authorization URL. It never enters a log or the answer.
