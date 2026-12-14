@@ -1,0 +1,37 @@
+vendor/ibex/crates/ibex2/src/stdlib/websocket.rs
+  s_9a4e176a61d16a::t_e971f3fa4c5bcf 180-198,263-299,322-346,350,355-359,891-934
+docs/reference.md
+  s_9a4e176a61d16a::t_48b3073db157ba 4912-4919
+vendor/ibex/crates/ibex2/src/transport/darwin_websocket.rs
+  s_9a4e176a61d16a::t_5634cbe1db05d6 17,24,216,223-228,237,243-250,314-326,340,446,482,530-536
+host/executor/src/protocol_tests.rs
+  s_9a4e176a61d16a::t_0d875ee39fbe4d 74-151
+vendor/ibex/crates/ibex2/src/transport/websocket.rs
+  s_9a4e176a61d16a::t_3c5830d47b4526 467-480,490-500,595-597,841,870-873,876
+vendor/ibex/crates/ibex2/src/transport/darwin_websocket.mm
+  s_9a4e176a61d16a::t_2b71fffe5ac3fd 214-215,234-241,254-255,261-263,266
+host/executor/src/stream.rs
+  s_9a4e176a61d16a::t_f18d09a4404332 13-15,217-218,231-232,234-240
+vendor/ibex/crates/ibex2/src/transport/websocket_tests.rs
+  s_9a4e176a61d16a::t_26188f69060289 2347-2420
+vendor/ibex/crates/ibex2/src/host.rs
+  s_9a4e176a61d16a::t_080667db762583 297-318
+docs/contract-for-agents.md
+  s_9a4e176a61d16a::t_549fccfde10ea5 2212-2215
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5004661200699c0c8efb0eea2bd027be5a1ea364",
+  "prompts": {},
+  "sessions": {
+    "s_9a4e176a61d16a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7280a940-1e80-41f6-9b91-25b07d145a34",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Abernathy <dabernathy89@gmail.com>"
+    }
+  }
+}

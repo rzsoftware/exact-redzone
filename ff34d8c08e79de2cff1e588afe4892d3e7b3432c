@@ -1,0 +1,37 @@
+docs/reference.md
+  s_0bcb742cac9748::t_0e7a91812871ce 5300-5304
+host/android/canvas/src/test/java/dev/exact/canvas/AuthTest.kt
+  s_0bcb742cac9748::t_4334b4529c5053 15,169-229
+host/painted/src/presenter/auth_tests.rs
+  s_0bcb742cac9748::t_e94c13b4dcd33a 182,205-210,212-215
+host/painted/src/presenter/requests.rs
+  s_9c98fb119e0aa0::t_fca50f763b9d97 53-57,395,400,804-806,813,1173-1176
+host/android/canvas/src/main/java/dev/exact/canvas/Auth.kt
+  s_0bcb742cac9748::t_363b2afb94713a 49-51,117-118,121,124-128,158-172,193-195,208,214-217,224-227,230
+host/android/canvas/src/main/java/dev/exact/canvas/Requests.kt
+  s_0bcb742cac9748::t_8fdd184db47c52 110-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ff34d8c08e79de2cff1e588afe4892d3e7b3432c",
+  "prompts": {},
+  "sessions": {
+    "s_0bcb742cac9748": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "28c66ce9-22ca-4d9f-8ff1-08d0e73b5da7",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Abernathy <dabernathy89@gmail.com>"
+    },
+    "s_9c98fb119e0aa0": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5cf9f62a-ecb2-4f32-a6b6-2ddbd7812c95",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Daniel Abernathy <dabernathy89@gmail.com>"
+    }
+  }
+}
