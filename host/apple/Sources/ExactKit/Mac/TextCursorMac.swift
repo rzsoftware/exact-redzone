@@ -37,7 +37,8 @@ extension Presenter {
         }
         let text = svgDynamic == nil && (region || leaf?.takesTextCursor(at: point) == true)
         pointerOverText = text
-        let desired = svgDynamic ?? (text ? .iBeam : nil)
+        // An authored cursor on the hit node or an ancestor is set on the move, as the I-beam is.
+        let desired = svgDynamic ?? (text ? .iBeam : leaf?.cursorRect(at: point))
         let hostWindow = window ?? leaf?.window ?? viewport.window
         let cursorActive = hostWindow?.isKeyWindow == true
             || (hostWindow != nil && hostWindow !== viewport.window && hosts(hostWindow!) && viewport.window?.isKeyWindow == true)

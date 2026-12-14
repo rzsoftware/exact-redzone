@@ -937,6 +937,12 @@ final class SplitGround: NSScrollView {
 
 /// The source list: one row a root tab.
 final class SidebarList: NSViewController, NSTableViewDataSource, NSTableViewDelegate {
+    // The one column follows the list, so titles use the width the sidebar has.
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        table.sizeLastColumnToFit()
+    }
+
     private unowned let host: SidebarHost
     fileprivate let table = SidebarTable()
     private var scrollBottom: NSLayoutConstraint?
