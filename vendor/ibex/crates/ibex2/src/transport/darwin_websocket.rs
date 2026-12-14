@@ -14,12 +14,14 @@ extern "C" {
     fn ibex2_darwin_ws_start(
         url: *const c_char,
         protocols: *const c_char,
+        headers: *const c_char,
         max_message: usize,
     ) -> *mut c_void;
     #[cfg(test)]
     fn ibex2_darwin_ws_start_with_test_certificate(
         url: *const c_char,
         protocols: *const c_char,
+        headers: *const c_char,
         max_message: usize,
         certificate: *const u8,
         certificate_len: usize,
@@ -211,12 +213,19 @@ impl DarwinSocketTransport {
         max_message: usize,
         signal: &AbortSignal,
         protocols: &[String],
+        headers: &[(String, String)],
         test_certificate: Option<&[u8]>,
     ) -> Result<DarwinSocket, HostError> {
         let target = CString::new(url.as_str())
             .map_err(|_| HostError::Failed("SyntaxError: invalid socket URL".into()))?;
         let protocols = CString::new(protocols.join(","))
             .map_err(|_| HostError::InvalidArgument("invalid WebSocket protocol".into()))?;
+        // One `name:value` line each: a name is a token and a value has no
+        // control characters (`validate_headers`), so neither holds a newline.
+        crate::stdlib::websocket::validate_headers(headers)?;
+        let headers: String = headers.iter().map(|(n, v)| format!("{n}:{v}\n")).collect();
+        let headers = CString::new(headers)
+            .map_err(|_| HostError::InvalidArgument("invalid WebSocket request header".into()))?;
         // SAFETY: start copies the URL, protocols and optional test anchor,
         // and returns a retained socket or null.
         let raw = match test_certificate {
@@ -225,12 +234,20 @@ impl DarwinSocketTransport {
                 ibex2_darwin_ws_start_with_test_certificate(
                     target.as_ptr(),
                     protocols.as_ptr(),
+                    headers.as_ptr(),
                     max_message,
                     certificate.as_ptr(),
                     certificate.len(),
                 )
             },
-            _ => unsafe { ibex2_darwin_ws_start(target.as_ptr(), protocols.as_ptr(), max_message) },
+            _ => unsafe {
+                ibex2_darwin_ws_start(
+                    target.as_ptr(),
+                    protocols.as_ptr(),
+                    headers.as_ptr(),
+                    max_message,
+                )
+            },
         };
         if raw.is_null() {
             return Err(HostError::Failed(
@@ -294,7 +311,19 @@ impl SocketTransport for DarwinSocketTransport {
         signal: &AbortSignal,
         protocols: &[String],
     ) -> Result<Box<dyn MessageSource>, HostError> {
-        self.connect_impl(url, max_message, signal, protocols, None)
+        self.connect_impl(url, max_message, signal, protocols, &[], None)
+            .map(|socket| Box::new(socket) as Box<dyn MessageSource>)
+    }
+
+    fn connect_with_headers(
+        &self,
+        url: &url::Url,
+        max_message: usize,
+        signal: &AbortSignal,
+        protocols: &[String],
+        headers: &[(String, String)],
+    ) -> Result<Box<dyn MessageSource>, HostError> {
+        self.connect_impl(url, max_message, signal, protocols, headers, None)
             .map(|socket| Box::new(socket) as Box<dyn MessageSource>)
     }
 }
@@ -308,7 +337,7 @@ impl SocketTransport for DarwinTestSocketTransport {
         signal: &AbortSignal,
     ) -> Result<Box<dyn MessageSource>, HostError> {
         DarwinSocketTransport
-            .connect_impl(url, max_message, signal, &[], Some(&self.certificate))
+            .connect_impl(url, max_message, signal, &[], &[], Some(&self.certificate))
             .map(|socket| Box::new(socket) as Box<dyn MessageSource>)
     }
 }
@@ -414,7 +443,7 @@ mod tests {
         let (port, seen) = super::super::websocket::tests::peer();
         let url = url::Url::parse(&format!("ws://127.0.0.1:{port}/echo")).unwrap();
         let socket = super::DarwinSocketTransport
-            .connect_impl(&url, 1024, &AbortSignal::default(), &[], None)
+            .connect_impl(&url, 1024, &AbortSignal::default(), &[], &[], None)
             .unwrap();
         let handle = socket.handle.pointer();
         // Hold the actual NSURLSession completion after submission so the
@@ -450,7 +479,7 @@ mod tests {
         let (port, seen) = super::super::websocket::tests::peer();
         let url = url::Url::parse(&format!("ws://127.0.0.1:{port}/echo")).unwrap();
         let socket = super::DarwinSocketTransport
-            .connect_impl(&url, 1024, &AbortSignal::default(), &[], None)
+            .connect_impl(&url, 1024, &AbortSignal::default(), &[], &[], None)
             .unwrap();
         let handle = socket.handle.pointer();
         // SAFETY: the concrete socket remains alive through both racing calls.
@@ -496,6 +525,13 @@ mod tests {
     #[test]
     fn the_darwin_transport_holds_the_whole_conversation() {
         super::super::websocket::tests::conversation(&super::DarwinSocketTransport);
+    }
+
+    #[test]
+    fn request_headers_reach_the_darwin_transports_upgrade() {
+        super::super::websocket::tests::request_headers_reach_the_upgrade(
+            &super::DarwinSocketTransport,
+        );
     }
 
     #[test]

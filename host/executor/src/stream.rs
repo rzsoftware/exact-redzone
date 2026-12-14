@@ -10,8 +10,9 @@
 //! A `ws:` or `wss:` URL is a WebSocket instead (1069.004 slice 3), admitted
 //! by `net.websocket`: each text message is one `Message`, and the far
 //! side's close, a binary message or one over the ceiling ends it. Nothing
-//! is sent: the request's method, headers and body are not used, as a
-//! browser's `WebSocket` could not send them either. A request that says
+//! is sent but the request's headers, on the opening handshake; its method
+//! and body are not used. A browser's `WebSocket` cannot send headers, so
+//! the web hosts do not. A request that says
 //! `socket` owns a two-way socket instead (LLP 1016.000 D7; `socket.rs`).
 //! A request that says `bytes` reads a 2xx body that is not
 //! `text/event-stream` as a byte stream instead of one answer (`bytes.rs`).
@@ -213,6 +214,8 @@ fn opened(
 }
 
 /// Open a WebSocket, admitted by `net.websocket`; its ceiling is per message.
+/// The request's headers go on the opening handshake, for a server that
+/// authenticates the upgrade itself (`Authorization`).
 fn open_socket(
     b: &ibex2::host::Bindings,
     request: Request,
@@ -225,8 +228,16 @@ fn open_socket(
     request
         .check_protocols()
         .map_err(|e| failed(FailureKind::Refused, e))?;
+    ibex2::stdlib::websocket::validate_headers(&request.headers)
+        .map_err(|e| failed(FailureKind::Refused, e.to_string()))?;
     b.websocket
-        .open_with_protocols(&request.url, limit, &abort.signal(), &request.protocols)
+        .open_with_headers(
+            &request.url,
+            limit,
+            &abort.signal(),
+            &request.protocols,
+            &request.headers,
+        )
         .map(|socket| Opened::Socket(socket, limit))
         .map_err(|e| fetch_failure(e, abort))
 }

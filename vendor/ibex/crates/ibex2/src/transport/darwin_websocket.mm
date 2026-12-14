@@ -211,8 +211,8 @@ void await_test_completion(Ibex2SendGate *gate) {
 
 extern "C" {
 
-void *start_socket(const char *url, const char *protocols, size_t max_message,
-                   NSData *test_certificate) {
+void *start_socket(const char *url, const char *protocols, const char *headers,
+                   size_t max_message, NSData *test_certificate) {
   @autoreleasepool {
     NSURL *target = [NSURL URLWithString:[NSString stringWithUTF8String:url]];
     if (target == nil) return nullptr;
@@ -231,6 +231,14 @@ void *start_socket(const char *url, const char *protocols, size_t max_message,
       [request setValue:[NSString stringWithUTF8String:protocols]
           forHTTPHeaderField:@"Sec-WebSocket-Protocol"];
     }
+    // `name:value` lines, checked in Rust (`validate_headers`).
+    NSString *lines = headers != nullptr ? [NSString stringWithUTF8String:headers] : nil;
+    for (NSString *line in [lines componentsSeparatedByString:@"\n"]) {
+      NSRange colon = [line rangeOfString:@":"];
+      if (colon.location == NSNotFound) continue;
+      [request setValue:[line substringFromIndex:colon.location + 1]
+          forHTTPHeaderField:[line substringToIndex:colon.location]];
+    }
     request.timeoutInterval = 15;
     socket.task = [socket.session webSocketTaskWithRequest:request];
     // One over the ceiling, so a message exactly at it still arrives and
@@ -243,18 +251,19 @@ void *start_socket(const char *url, const char *protocols, size_t max_message,
 
 // Start opening `url`; the handle is retained for Rust until release.
 void *ibex2_darwin_ws_start(const char *url, const char *protocols,
-                            size_t max_message) {
-  return start_socket(url, protocols, max_message, nil);
+                            const char *headers, size_t max_message) {
+  return start_socket(url, protocols, headers, max_message, nil);
 }
 
 // Unit-test seam for a loopback TLS server with a pinned self-signed leaf.
 // No production Rust path calls this entry point.
 void *ibex2_darwin_ws_start_with_test_certificate(
-    const char *url, const char *protocols, size_t max_message,
-    const unsigned char *certificate, size_t certificate_len) {
+    const char *url, const char *protocols, const char *headers,
+    size_t max_message, const unsigned char *certificate,
+    size_t certificate_len) {
   @autoreleasepool {
     NSData *data = [NSData dataWithBytes:certificate length:certificate_len];
-    return start_socket(url, protocols, max_message, data);
+    return start_socket(url, protocols, headers, max_message, data);
   }
 }
 

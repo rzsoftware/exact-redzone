@@ -296,6 +296,28 @@ impl WebSocket {
         )
     }
 
+    /// [`Self::open_with_protocols`], sending `headers` on the opening
+    /// handshake (see [`websocket::open_gated_with_headers`]).
+    pub fn open_with_headers(
+        &self,
+        url: &str,
+        max_message: usize,
+        signal: &crate::stdlib::abort::AbortSignal,
+        protocols: &[String],
+        headers: &[(String, String)],
+    ) -> Result<Box<dyn MessageSource>, HostError> {
+        websocket::open_gated_with_headers(
+            self.transport.as_ref(),
+            &self.grants,
+            self.gate.as_deref(),
+            url,
+            max_message,
+            signal,
+            protocols,
+            headers,
+        )
+    }
+
     /// Start a socket as an L3 event subscription. Admission failures are
     /// reported as `Error`, then `Close { code: 1006, .. }` on the receiver;
     /// the platform transport is never called for a denial.

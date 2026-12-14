@@ -464,6 +464,20 @@ impl SocketTransport for TcpSocketTransport {
         self.open_socket(url, max_message, signal, protocols)
             .map(|socket| Box::new(socket) as Box<dyn MessageSource>)
     }
+
+    fn connect_with_headers(
+        &self,
+        url: &url::Url,
+        max_message: usize,
+        signal: &AbortSignal,
+        protocols: &[String],
+        headers: &[(String, String)],
+    ) -> Result<Box<dyn MessageSource>, HostError> {
+        // The head is written by hand: a value must not be able to end it.
+        crate::stdlib::websocket::validate_headers(headers)?;
+        self.open_socket_with_headers(url, max_message, signal, protocols, headers)
+            .map(|socket| Box::new(socket) as Box<dyn MessageSource>)
+    }
 }
 
 impl TcpSocketTransport {
@@ -473,6 +487,17 @@ impl TcpSocketTransport {
         max_message: usize,
         signal: &AbortSignal,
         protocols: &[String],
+    ) -> Result<Socket, HostError> {
+        self.open_socket_with_headers(url, max_message, signal, protocols, &[])
+    }
+
+    fn open_socket_with_headers(
+        &self,
+        url: &url::Url,
+        max_message: usize,
+        signal: &AbortSignal,
+        protocols: &[String],
+        headers: &[(String, String)],
     ) -> Result<Socket, HostError> {
         if url.scheme() == "wss" {
             super::tls::ensure_available()?;
@@ -567,8 +592,9 @@ impl TcpSocketTransport {
         } else {
             HandshakeWire::Plain(tcp)
         };
-        let (buffered, protocol) = handshake(&mut wire, url, protocols, self.user_agent.as_deref())
-            .map_err(|e| {
+        let ua = self.user_agent.as_deref();
+        let (buffered, protocol) =
+            handshake(&mut wire, url, protocols, ua, headers).map_err(|e| {
                 if let Err(aborted) = signal.check() {
                     aborted
                 } else if network_reset.load(Ordering::Acquire) {
@@ -812,6 +838,7 @@ fn handshake(
     url: &url::Url,
     protocols: &[String],
     user_agent: Option<&str>,
+    headers: &[(String, String)],
 ) -> Result<(Vec<u8>, String), HostError> {
     let mut nonce = [0u8; 16];
     getrandom::getrandom(&mut nonce).map_err(failed)?;
@@ -840,9 +867,13 @@ fn handshake(
         Some(ua) if !ua.is_empty() => format!("User-Agent: {ua}\r\n"),
         _ => String::new(),
     };
+    let request_headers: String = headers
+        .iter()
+        .map(|(name, value)| format!("{name}: {value}\r\n"))
+        .collect();
     let head = format!(
         "GET {target} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
-         Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n{user_agent_header}{protocols_header}\r\n"
+         Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n{user_agent_header}{protocols_header}{request_headers}\r\n"
     );
     wire.write_all(head.as_bytes()).map_err(failed)?;
     wire.flush().map_err(failed)?;
