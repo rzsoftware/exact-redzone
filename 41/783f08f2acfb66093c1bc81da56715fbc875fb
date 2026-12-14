@@ -1,0 +1,21 @@
+host/apple/Sources/ExactKit/Mac/TextCursorMac.swift
+  s_3fc9fd8e49d159::t_b3cf912f4f692c 40-41
+host/apple/Sources/ExactNavigation/Mac/SidebarViewsMac.swift
+  s_3fc9fd8e49d159::t_29ec0c42d7ebd3 940-945
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "41783f08f2acfb66093c1bc81da56715fbc875fb",
+  "prompts": {},
+  "sessions": {
+    "s_3fc9fd8e49d159": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_3fc9fd8e49d159",
+        "model": "unknown"
+      },
+      "human_author": "Daniel Abernathy <dabernathy89@gmail.com>"
+    }
+  }
+}
