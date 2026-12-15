@@ -22,7 +22,11 @@ extension Presenter {
     /// only a cursor this set is ever taken away. As cursor rects are, it is
     /// the key window's. The agent's pointer is not the system's cursor,
     /// which stays the person's: under the agent only the answer is kept.
-    func pointerCursor(over leaf: NodeView?, at point: NSPoint, region: Bool = false, svgCursor: String? = nil, window: NSWindow? = nil) {
+    ///
+    /// `native` is the AppKit control the hit landed on inside `leaf`, if any
+    /// (a text field, its field editor, a scroller): it has a cursor of its
+    /// own, which an authored cursor on a box around it must not replace.
+    func pointerCursor(over leaf: NodeView?, at point: NSPoint, region: Bool = false, svgCursor: String? = nil, window: NSWindow? = nil, native: NSView? = nil) {
         let svgDynamic: NSCursor?
         if let leaf, !leaf.cursorInert, leaf.hasSvgShapeCursor {
             svgCursorName = svgCursor
@@ -37,7 +41,9 @@ extension Presenter {
         }
         let text = svgDynamic == nil && (region || leaf?.takesTextCursor(at: point) == true)
         pointerOverText = text
-        let desired = svgDynamic ?? (text ? .iBeam : nil)
+        // An authored cursor on the hit node or an ancestor is set on the move, as the I-beam is,
+        // except over a native control, whose own cursor rect stays AppKit's to decide.
+        let desired = svgDynamic ?? (text ? .iBeam : native == nil ? leaf?.cursorRect(at: point) : nil)
         let hostWindow = window ?? leaf?.window ?? viewport.window
         let cursorActive = hostWindow?.isKeyWindow == true
             || (hostWindow != nil && hostWindow !== viewport.window && hosts(hostWindow!) && viewport.window?.isKeyWindow == true)
@@ -47,7 +53,13 @@ extension Presenter {
             dynamicCursor = desired
         } else if let previous = dynamicCursor {
             dynamicCursor = nil
-            if NSCursor.current === previous { (leaf?.cursorRect(at: point) ?? .arrow).set() }
+            if let native {
+                // Onto a native control: its own cursor, not the arrow. AppKit sets it from the
+                // control's cursor rects, which are asked for again in case it was not entered.
+                (hostWindow ?? native.window)?.invalidateCursorRects(for: native)
+            } else if NSCursor.current === previous {
+                (leaf?.cursorRect(at: point) ?? .arrow).set()
+            }
         }
     }
 

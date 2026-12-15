@@ -963,7 +963,10 @@ extension Presenter {
             }
         }
         setHoverPath(path, inline: run?.id, svg: svgHover, svgOwner: svgOwner)
-        pointerCursor(over: leaf, at: point, region: region, svgCursor: svgCursor)
+        // A control of AppKit's that has a cursor of its own (a text field, its field editor, a
+        // scroller) keeps it. A button has none, so an authored cursor still shows over one.
+        let native = hit.flatMap { $0 is NSText || $0 is NSTextField || $0 is NSScroller ? $0 : nil }
+        pointerCursor(over: leaf, at: point, region: region, svgCursor: svgCursor, native: native)
         if scheduleWatch {
             if let resting = restingPointer(), resting.window === viewport.window {
                 syncHitAnimationFollow(in: viewport.window, at: resting.point, fromTick: false)
