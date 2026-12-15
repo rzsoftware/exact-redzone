@@ -1,0 +1,21 @@
+host/apple/Sources/ExactKit/Mac/MouseChainMac.swift
+  s_488c46fd969957::t_9f6928c3c40d96 966-969
+host/apple/Sources/ExactKit/Mac/TextCursorMac.swift
+  s_488c46fd969957::t_e659ba25ac51af 25-29,44-46,56-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "00797a59a81689314980f2b2481091f9c0618987",
+  "prompts": {},
+  "sessions": {
+    "s_488c46fd969957": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "s_488c46fd969957",
+        "model": "unknown"
+      },
+      "human_author": "Daniel Abernathy <dabernathy89@gmail.com>"
+    }
+  }
+}
